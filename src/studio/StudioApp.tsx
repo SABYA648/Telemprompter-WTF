@@ -54,7 +54,6 @@ import { readHabits } from '../domain/studio/habits';
 import { readStreak } from '../domain/studio/streak';
 import InstallSheet from './InstallSheet';
 import {
-  BadgeChip,
   BadgeToast,
   ChallengeScreen,
   HabitProgress,
@@ -62,6 +61,7 @@ import {
   HomeAsk,
   TodayCard,
   useHabits,
+  useTodayRecord,
   WeeklyRecap,
 } from './HabitUI';
 import { experimentArms } from '../domain/studio/experiments';
@@ -328,9 +328,17 @@ function StudioApp(): preact.JSX.Element {
   const inApp = isInAppBrowser(navigator.userAgent);
   const handoffScript = active.find((script) => script.id === route.id) ?? active[0] ?? null;
   return (
-    <div class={showsTabs(route, cameraLive) ? 'studio-shell' : 'studio-shell is-full-bleed'}>
+    <div
+      class={[
+        'studio-shell',
+        showsTabs(route, cameraLive) ? '' : 'is-full-bleed',
+        route.screen === 'editor' ? 'is-editor' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <ServiceWorkerUpdate hidden={route.screen === 'record'} />
-      <BadgeToast docked={route.screen === 'editor'} />
+      <BadgeToast />
       <InstallSheet recording={route.screen === 'record' || !!presetChoice} />
       {presetChoice && (
         <div class="studio-preset-backdrop" role="presentation">
@@ -461,13 +469,15 @@ const TAB_ICONS: Record<TabId, IconName> = {
   settings: 'settings',
 };
 function Tabs({ route, scripts }: { route: Route; scripts: StudioScript[] }) {
+  const recordToday = useTodayRecord();
+  const today = route.screen === 'home' && Boolean(recordToday);
   return (
     <nav class="studio-tabs" aria-label="Studio navigation">
-      {tabItems(route, scripts).map((tab) => (
+      {tabItems(route, scripts, { today }).map((tab) => (
         <a
           class={[
             tab.id === 'record' ? 'studio-record-link' : '',
-            tab.label === 'Record this script' ? 'has-tag' : '',
+            tab.tagged ? 'has-tag' : '',
             tab.current ? 'is-active' : '',
           ]
             .filter(Boolean)
@@ -475,11 +485,19 @@ function Tabs({ route, scripts }: { route: Route; scripts: StudioScript[] }) {
           href={tab.href}
           aria-label={tab.id === 'record' ? tab.label : undefined}
           aria-current={tab.current ? 'page' : undefined}
+          onClick={
+            tab.id === 'record' && today
+              ? (event) => {
+                  event.preventDefault();
+                  recordToday?.();
+                }
+              : undefined
+          }
         >
           <Icon name={TAB_ICONS[tab.id]} />
           <span class={tab.id === 'record' ? 'studio-visually-hidden' : ''}>{tab.label}</span>
-          {/* In the editor, a tiny visible word ties the button to this script. */}
-          {tab.id === 'record' && tab.label === 'Record this script' && (
+          {/* In the editor and on Home, a tiny visible word says what the button records. */}
+          {tab.tagged && (
             <span class="studio-record-link__tag" aria-hidden="true">
               Record
             </span>
@@ -522,6 +540,10 @@ function Home({ scripts }: { scripts: StudioScript[] }) {
                 Record next
               </a>
             )}
+            <a class="studio-head-link" href="#/scripts" aria-label="All scripts">
+              All
+              <Icon name="forward" size={18} />
+            </a>
           </div>
           <div class="studio-list">
             {shownNext.map((script) => (
@@ -540,9 +562,6 @@ function Home({ scripts }: { scripts: StudioScript[] }) {
               </article>
             ))}
           </div>
-          <a class="studio-text-link" href="#/scripts">
-            All scripts
-          </a>
         </section>
       )}
       <nav class="studio-icon-row" aria-label="Create tools">
@@ -1023,6 +1042,18 @@ function Editor({ id, refresh }: { id: string; refresh: () => Promise<void> }) {
     return () => observer.disconnect();
   }, [script?.title, Boolean(script)]);
   useEditorBroadcast(script?.body, operatorOn);
+  // The editor fills the screen so the action row sits above the nav. With the on-screen
+  // keyboard up, the visual viewport shrinks, so the layout drops to its natural height and
+  // the field under the caret stays in view.
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const check = () => setKeyboard(innerHeight - view.height > 150);
+    check();
+    view.addEventListener('resize', check);
+    return () => view.removeEventListener('resize', check);
+  }, []);
   useEffect(() => {
     if (confirmingDelete) cancelDeleteRef.current?.focus();
     else if (askedDelete.current) moreRef.current?.focus();
@@ -1058,7 +1089,9 @@ function Editor({ id, refresh }: { id: string; refresh: () => Promise<void> }) {
   };
   const placeholders = (script.body.match(/\{[^}]+\}/g) ?? []).length;
   return (
-    <section class="studio-screen studio-editor">
+    <section
+      class={keyboard ? 'studio-screen studio-editor is-keyboard' : 'studio-screen studio-editor'}
+    >
       {/* The title is the heading: a back chevron, the title itself, and "Saved" on one row. */}
       <div class="studio-screen-heading studio-editor__head">
         <a class="studio-back studio-back--icon" href="#/scripts" aria-label="Scripts">
@@ -1087,9 +1120,8 @@ function Editor({ id, refresh }: { id: string; refresh: () => Promise<void> }) {
             }
           />
         </h1>
-        <span class="studio-editor__status">
-          <BadgeChip />
-          <span aria-live="polite">{saved}</span>
+        <span class="studio-editor__status" aria-live="polite">
+          {saved}
         </span>
       </div>
       {/* The textarea's own text is transparent; a layer behind it draws the same characters
@@ -1180,38 +1212,25 @@ function Editor({ id, refresh }: { id: string; refresh: () => Promise<void> }) {
           {placeholders} placeholder{placeholders === 1 ? '' : 's'} left
         </p>
       )}
-      {/* Opening More brings Aspect and Status above the sticky action row. */}
-      <details
-        class="studio-more"
-        onToggle={(event) => {
-          const details = event.currentTarget;
-          if (details.open)
-            details.querySelector('.studio-grid-fields')?.scrollIntoView({ block: 'nearest' });
-        }}
-      >
-        <summary>
-          More
-          <Icon name="chevron" size={18} />
-        </summary>
-        <div class="studio-grid-fields studio-more__fields">
-          <SegmentedField
-            id="studio-aspect-label"
-            label="Aspect"
-            class="studio-aspect-field"
-            options={ASPECT_OPTIONS}
-            value={script.aspect}
-            onChange={(aspect) => edit({ ...script, aspect })}
-          />
-          <SegmentedField
-            id="studio-status-label"
-            label="Status"
-            class="studio-status-field"
-            options={STATUS_OPTIONS}
-            value={scriptStage(script)}
-            onChange={(status) => edit({ ...script, status })}
-          />
-        </div>
-      </details>
+      {/* Aspect and Status always show as one row of glyphs; no More bar to open (M12 P8). */}
+      <div class="studio-grid-fields studio-more__fields">
+        <SegmentedField
+          id="studio-aspect-label"
+          label="Aspect"
+          class="studio-aspect-field"
+          options={ASPECT_OPTIONS}
+          value={script.aspect}
+          onChange={(aspect) => edit({ ...script, aspect })}
+        />
+        <SegmentedField
+          id="studio-status-label"
+          label="Status"
+          class="studio-status-field"
+          options={STATUS_OPTIONS}
+          value={scriptStage(script)}
+          onChange={(status) => edit({ ...script, status })}
+        />
+      </div>
       {/* Sheets render outside the sticky action row, whose stacking sits under the nav. */}
       {hookOpen && <HookSheet insert={insert} onClose={() => setHookOpen(false)} />}
       {captionsOpen && (
@@ -1338,7 +1357,7 @@ function Editor({ id, refresh }: { id: string; refresh: () => Promise<void> }) {
             </button>
           </div>
         ) : (
-          <Overflow label="More script actions" up summaryRef={moreRef}>
+          <Overflow label="More script actions" caption="More" up summaryRef={moreRef}>
             <button onClick={() => setCaptionsOpen(true)}>
               <Icon name="captions" size={18} /> Captions
             </button>

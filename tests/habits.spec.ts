@@ -248,9 +248,9 @@ for (const width of [320, 360, 390]) {
       '5',
     );
     // The last Home control scrolls fully above the bottom navigation.
-    const last = page
-      .getByRole('region', { name: 'Your progress' })
-      .getByRole('link', { name: 'See the challenge' });
+    const last = page.getByRole('region', { name: 'Your progress' }).getByRole('button', {
+      name: /Share/,
+    });
     await last.scrollIntoViewIfNeeded();
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     const nav = await page.getByRole('navigation', { name: 'Studio navigation' }).boundingBox();

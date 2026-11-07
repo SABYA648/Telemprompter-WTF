@@ -35,6 +35,7 @@ export default function PracticeScreen({ id }: { id: string }) {
   const [finished, setFinished] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [speedOpen, setSpeedOpen] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const reported = useRef(false);
@@ -231,12 +232,29 @@ export default function PracticeScreen({ id }: { id: string }) {
           <span class="studio-visually-hidden">{percent}% complete.</span>
           {percent >= 80 ? ' Practice counted for today.' : ''}
         </p>
-        <SpeedRow wpm={wpm} onChange={setWpm} />
-        {/* The camera's shutter row: close, camera, play (the one accent), restart, finish.
-            Camera, Restart and Done carry an 11px word; Done shows only once it can act. */}
+        {/* The speed pill opens the camera tray's stepper here, above the bar. */}
+        {speedOpen && !running && (
+          <div
+            class="studio-practice-speed"
+            id="practice-speed"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setSpeedOpen(false);
+            }}
+          >
+            <SpeedRow wpm={wpm} onChange={setWpm} />
+          </div>
+        )}
+        {/* The camera's 5-slot shutter row: Close, Camera, play (the one accent), Restart, and
+            a speed pill, which Done replaces once a run has started. Every slot but play
+            carries an 11px word. */}
         <div class="studio-practice-row">
-          <a href={`#/scripts/${script.id}`} aria-label="Close practice">
-            <Icon name="close" />
+          <a class="studio-captioned" href={`#/scripts/${script.id}`} aria-label="Close practice">
+            <span class="studio-captioned__disc">
+              <Icon name="close" />
+            </span>
+            <span class="studio-captioned__label" aria-hidden="true">
+              Close
+            </span>
           </a>
           <button
             role="switch"
@@ -255,7 +273,10 @@ export default function PracticeScreen({ id }: { id: string }) {
           <button
             class={finished ? 'studio-practice-play' : 'studio-practice-play is-primary'}
             disabled={!spokenWords || finished}
-            onClick={toggle}
+            onClick={() => {
+              setSpeedOpen(false);
+              toggle();
+            }}
             aria-label={running ? 'Pause' : activeSeconds ? 'Resume' : 'Start practice'}
           >
             <Icon name={running ? 'pause' : 'play'} size={30} />
@@ -297,7 +318,21 @@ export default function PracticeScreen({ id }: { id: string }) {
               </span>
             </button>
           ) : (
-            <span class="studio-practice-row__spacer" aria-hidden="true" />
+            <button
+              class={speedOpen ? 'studio-captioned is-on' : 'studio-captioned'}
+              aria-label={`Speed ${wpm} WPM`}
+              aria-expanded={speedOpen}
+              aria-controls={speedOpen ? 'practice-speed' : undefined}
+              onClick={() => setSpeedOpen(!speedOpen)}
+            >
+              <span class="studio-captioned__disc studio-practice-speed__pill">
+                {wpm}
+                <span class="studio-visually-hidden"> WPM</span>
+              </span>
+              <span class="studio-captioned__label" aria-hidden="true">
+                Speed
+              </span>
+            </button>
           )}
         </div>
       </div>

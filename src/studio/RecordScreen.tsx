@@ -226,10 +226,16 @@ export default function RecordScreen({
         right: `${zone.right}%`,
       };
     }
-    const top = Math.max(clear, frame.y + (frame.h * zone.top) / 100);
-    const left = Math.max(0, frame.x + (frame.w * zone.left) / 100);
-    const right = Math.max(0, box.clientWidth - (frame.x + frame.w * (1 - zone.right / 100)));
-    const bottom = Math.max(0, box.clientHeight - (frame.y + frame.h * (1 - zone.bottom / 100)));
+    // Under object-fit: cover the frame spills past the screen, so the zone applies to the part
+    // of the frame that shows: its overlap with the box. Both sides then sit in by their share.
+    const x0 = Math.max(0, frame.x);
+    const y0 = Math.max(0, frame.y);
+    const x1 = Math.min(box.clientWidth, frame.x + frame.w);
+    const y1 = Math.min(box.clientHeight, frame.y + frame.h);
+    const top = Math.max(clear, y0 + ((y1 - y0) * zone.top) / 100);
+    const left = x0 + ((x1 - x0) * zone.left) / 100;
+    const right = box.clientWidth - x1 + ((x1 - x0) * zone.right) / 100;
+    const bottom = box.clientHeight - y1 + ((y1 - y0) * zone.bottom) / 100;
     return {
       top: `${top}px`,
       bottom: `max(${bottom}px, calc(env(safe-area-inset-bottom) + 152px))`,
@@ -1474,19 +1480,13 @@ export default function RecordScreen({
         {controlsOpen && (
           <div id="record-tray" class="record-tray" role="group" aria-label="Prompter controls">
             <SpeedRow wpm={wpm} onChange={setSpeed}>
-              {targetSeconds > 0 && (
-                // A pill naming the target it fits; on, it takes the shared selected style.
+              {targetSeconds > 0 && fitSpeed !== null && (
+                // A pill naming the target it fits; on, it takes the shared selected style. A fit
+                // outside 80 to 240 WPM would run out early or late, so then there is no pill.
                 <button
                   class="record-tray__fit"
                   aria-pressed={fitted}
                   onClick={() => {
-                    // A fit outside 80 to 240 WPM would run out early or late, so keep the speed.
-                    if (fitSpeed === null) {
-                      setNotice(
-                        `This script cannot fit ${formatTime(targetMs)} between 80 and 240 WPM.`,
-                      );
-                      return;
-                    }
                     setWpm(fitSpeed);
                     updateSettings(
                       { ...settings, prompter: { ...settings.prompter, fitToTarget: true } },

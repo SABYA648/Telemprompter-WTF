@@ -136,7 +136,7 @@ const yesterday = () => {
   return localDay(date);
 };
 
-/** The 9.2 top row as one glanceable chip; tap it for the streak and weekly goal details. */
+/** The 9.2 top row as one glanceable chip; tap it for the streak, weekly goal and challenge. */
 export function HabitSummary({
   streak,
   snap,
@@ -146,7 +146,9 @@ export function HabitSummary({
   if (!settings) return null;
   const showStreak = settings.habit.streaksEnabled && streak && streak.activeDates.length > 0;
   const showGoal = settings.habit.goalsEnabled && snap && !firstRun;
-  if (!showStreak && !showGoal) return null;
+  // The challenge lives in this dropdown, not as a link on Home (M12 P8).
+  const showChallenge = settings.habit.challengeEnabled && snap && !firstRun;
+  if (!showStreak && !showGoal && !showChallenge) return null;
   const pct = snap ? Math.min(100, (snap.weeklyVideos / snap.weeklyGoal) * 100) : 0;
   // A freeze that saved the streak is news, so the details start open that day.
   const froze = Boolean(
@@ -171,7 +173,9 @@ export function HabitSummary({
             ? streak.current > 0
               ? `${streak.current}-day streak`
               : 'Fresh start today'
-            : `${snap?.weeklyVideos ?? 0}/${snap?.weeklyGoal ?? 0} this week`}
+            : showGoal
+              ? `${snap?.weeklyVideos ?? 0}/${snap?.weeklyGoal ?? 0} this week`
+              : '30-day challenge'}
         </strong>
         <Icon name="chevron" size={16} />
       </summary>
@@ -196,6 +200,16 @@ export function HabitSummary({
           <p class="studio-muted">
             {snap.weeklyVideos} of {snap.weeklyGoal} videos this week
           </p>
+        )}
+        {showChallenge && (
+          <a class="studio-streak__link" href="#/challenge">
+            <span>
+              {snap.challengeJoined
+                ? `30-day challenge: ${snap.challengeDays} of 30`
+                : 'See the challenge'}
+            </span>
+            <Icon name="forward" size={18} />
+          </a>
         )}
       </div>
     </details>
@@ -225,11 +239,11 @@ function useShownBadge(): BadgeId | null {
 }
 
 /**
- * Badge unlock: a short toast right where it happened (after a kept take, or a save), shown
- * once. Badges never sit on Home as a card. Motion is CSS only and off under reduced motion.
- * Where a header has room (the editor), the toast steps aside for a small chip there.
+ * Badge unlock: a short toast where it happened (after a kept take, or a save), shown once.
+ * Badges never sit on Home as a card. It shows where the Undo toast does, above the nav, on
+ * every screen, as plain words: a star disc read like a tappable favourite (M12 P8).
  */
-export function BadgeToast({ docked = false }: { docked?: boolean }) {
+export function BadgeToast() {
   useEffect(() => {
     const unlocked = (event: Event) => {
       const badge = (event as CustomEvent<BadgeId>).detail;
@@ -246,33 +260,12 @@ export function BadgeToast({ docked = false }: { docked?: boolean }) {
   const id = useShownBadge();
   return (
     <div class="studio-toast-region" aria-live="polite" aria-atomic="true">
-      {id && !docked && (
-        <p class="studio-toast studio-celebration">
-          <span class="studio-celebration__burst" aria-hidden="true">
-            <Icon name="star" size={20} />
-          </span>
-          <span>
-            <strong>{BADGES[id].label}</strong> badge unlocked
-          </span>
+      {id && (
+        <p class="studio-toast studio-badge-toast">
+          <strong>{BADGES[id].label}</strong> badge unlocked
         </p>
       )}
     </div>
-  );
-}
-
-/** The editor's badge: a small star chip beside "Saved", clear of every control. */
-export function BadgeChip() {
-  const id = useShownBadge();
-  return (
-    <span class="studio-badge-chip-region" aria-live="polite" aria-atomic="true">
-      {id && (
-        <span class="studio-badge-chip" title={`${BADGES[id].label} badge unlocked`}>
-          <Icon name="star" size={14} />
-          {BADGES[id].label}
-          <span class="studio-visually-hidden"> badge unlocked</span>
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -480,12 +473,26 @@ export function HomeAsk({ streak, snap, settings }: HabitData) {
   );
 }
 
+/** Home's raised nav button records today's prompt; TodayCard registers it while it shows. */
+let todayRecord: (() => void) | null = null;
+export function useTodayRecord(): (() => void) | null {
+  const [record, setRecord] = useState(() => todayRecord);
+  useEffect(() => {
+    const sync = () => setRecord(() => todayRecord);
+    sync();
+    addEventListener('studio-today-record', sync);
+    return () => removeEventListener('studio-today-record', sync);
+  }, []);
+  return record;
+}
+
 /** H3: the same prompt for everyone on a local date. */
 export function TodayCard({ settings }: Pick<HabitData, 'settings'>) {
   const enabled = Boolean(settings?.habit.dailyPromptEnabled);
   const [prompts, setPrompts] = useState<DailyPrompt[]>([]);
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   useEffect(() => {
     if (!enabled) return;
     void import('../content/studio/dailyPrompts').then(({ dailyPrompts }) => {
@@ -500,16 +507,13 @@ export function TodayCard({ settings }: Pick<HabitData, 'settings'>) {
       analytics.track('viewed_today_prompt');
     });
   }, [enabled]);
-  if (!enabled || !prompts.length) return null;
-  const index = dailyPromptIndex(new Date(), prompts.length);
-  const today = prompts[index]!;
-  const hook = prompts[(index + offset) % prompts.length]!.hook;
-  const shuffle = () => {
-    // Any other prompt's hook, never the one on screen.
-    const step = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % (prompts.length - 1));
-    setOffset((offset + step) % prompts.length);
-  };
+  const shown = enabled && prompts.length > 0;
+  const index = shown ? dailyPromptIndex(new Date(), prompts.length) : 0;
+  const today = prompts[index];
+  const hook = shown ? prompts[(index + offset) % prompts.length]!.hook : '';
   const create = async (record: boolean) => {
+    if (!today || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     analytics.track('started_today_prompt');
     const script = await scriptFromPrompt(
@@ -517,6 +521,22 @@ export function TodayCard({ settings }: Pick<HabitData, 'settings'>) {
       'daily_prompt',
     );
     location.hash = record ? `#/record/${script.id}` : `#/scripts/${script.id}`;
+  };
+  // The nav's raised button is Home's one record action, and it records this prompt.
+  useEffect(() => {
+    if (!shown) return;
+    todayRecord = () => void create(true);
+    dispatchEvent(new Event('studio-today-record'));
+    return () => {
+      todayRecord = null;
+      dispatchEvent(new Event('studio-today-record'));
+    };
+  }, [shown, today, hook]);
+  if (!shown || !today) return null;
+  const shuffle = () => {
+    // Any other prompt's hook, never the one on screen.
+    const step = 1 + (crypto.getRandomValues(new Uint32Array(1))[0]! % (prompts.length - 1));
+    setOffset((offset + step) % prompts.length);
   };
   return (
     <section class="studio-card studio-today" aria-label="Today's prompt">
@@ -530,8 +550,13 @@ export function TodayCard({ settings }: Pick<HabitData, 'settings'>) {
       <p class="studio-today__title">{today.title}</p>
       <p class="studio-today__hook">{hook}</p>
       <p class="studio-muted">{today.angle}</p>
+      {/* Neutral, not accent: the nav's raised button is Home's one red action (M12 P8). */}
       <div class="studio-today__actions">
-        <button class="studio-button" disabled={busy} onClick={() => void create(true)}>
+        <button
+          class="studio-button studio-button--neutral"
+          disabled={busy}
+          onClick={() => void create(true)}
+        >
           <Icon name="camera" size={20} />
           Record this
         </button>
@@ -578,12 +603,11 @@ export function WeeklyRecap({ streak, snap, settings }: HabitData) {
   );
 }
 
-/** Progress is one line, at most one ghost Share and a quiet challenge link (M12 P3). */
+/** Progress is one line and at most one ghost Share; the challenge sits in the streak chip. */
 export function HabitProgress({ streak, snap, settings }: HabitData) {
   if (!snap || !settings) return null;
-  const { statsEnabled, badgesEnabled, challengeEnabled, shareCardsEnabled, streaksEnabled } =
-    settings.habit;
-  if (!statsEnabled && !badgesEnabled && !challengeEnabled) return null;
+  const { statsEnabled, badgesEnabled, shareCardsEnabled, streaksEnabled } = settings.habit;
+  if (!statsEnabled && !badgesEnabled) return null;
   const line =
     snap.takes === 0
       ? statsEnabled
@@ -605,21 +629,13 @@ export function HabitProgress({ streak, snap, settings }: HabitData) {
       : settings.habit.goalsEnabled && snap.weeklyVideos > 0
         ? (['weekly', snap.weeklyVideos, 'Videos this week', 'Share week'] as const)
         : null;
+  if (!line && !share) return null;
   return (
     <section class="studio-progress" aria-label="Your progress">
       {line && <p class="studio-progress__line">{line}</p>}
-      {(share || challengeEnabled) && (
+      {share && (
         <div class="studio-progress__actions">
-          {share && (
-            <CardShare kind={share[0]} number={share[1]} label={share[2]} text={share[3]} icon />
-          )}
-          {challengeEnabled && (
-            <a class="studio-text-link" href="#/challenge">
-              {snap.challengeJoined
-                ? `30-day challenge: ${snap.challengeDays} of 30`
-                : 'See the challenge'}
-            </a>
-          )}
+          <CardShare kind={share[0]} number={share[1]} label={share[2]} text={share[3]} icon />
         </div>
       )}
     </section>

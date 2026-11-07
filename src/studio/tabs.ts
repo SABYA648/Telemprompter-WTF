@@ -42,19 +42,33 @@ export function recordTarget(route: Route, scripts: StudioScript[] = []): string
   return edited?.id ?? upNext(live)[0]?.id ?? 'quick';
 }
 
-/** Every route belongs to exactly one tab, so exactly one item can ever be current. */
-export function tabItems(route: Route, scripts: StudioScript[] = []) {
+/**
+ * Every route belongs to exactly one tab, so exactly one item can ever be current. On Home, with
+ * today's prompt on screen, the raised button records that prompt (M12 P8), so Home has one
+ * record action; in the editor it records the open script. Both show a tiny "Record" word.
+ */
+export function tabItems(
+  route: Route,
+  scripts: StudioScript[] = [],
+  { today = false }: { today?: boolean } = {},
+) {
   const active = TAB_FOR_SCREEN[route.screen];
+  const label =
+    route.screen === 'editor' && route.id !== 'new'
+      ? 'Record this script'
+      : today && route.screen === 'home'
+        ? "Record today's prompt"
+        : 'Record';
   return TABS.map((tab) =>
     tab.id === 'record'
       ? {
           ...tab,
-          // In the editor, the nav button is the screen's only Record action (M12 P2).
-          label: route.screen === 'editor' && route.id !== 'new' ? 'Record this script' : tab.label,
+          label,
+          tagged: label !== 'Record',
           href: `#/record/${recordTarget(route, scripts)}`,
           current: tab.id === active,
         }
-      : { ...tab, current: tab.id === active },
+      : { ...tab, tagged: false, current: tab.id === active },
   );
 }
 

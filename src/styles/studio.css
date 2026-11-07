@@ -1098,11 +1098,7 @@
   background: var(--studio-text);
   color: #0a0a0b;
 }
-.studio-practice-row__spacer {
-  width: 48px;
-}
-/* Close and play get the label's height below them, so every disc shares one centre line. */
-.studio-practice-row > a,
+/* Play gets the label's height below it, so every disc shares one centre line. */
 .studio-practice-row > .studio-practice-play {
   margin-bottom: 14px;
 }
@@ -2043,13 +2039,25 @@ ol.studio-row-list .studio-row__title::before {
   box-shadow: inset 0 0 0 2px #f4f1ea;
   color: #f4f1ea;
 }
+/* Both steppers share four columns, minus, value, plus and Fit, so each spans the full width
+   and their buttons line up; with no Fit pill the last column is empty and takes no room. */
 .record-screen .record-tray {
   display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px auto;
   justify-content: stretch;
-  gap: 4px;
+  gap: 4px 0;
   padding: 8px 12px;
   border-radius: 22px;
   background: rgba(10, 10, 11, 0.86);
+}
+.record-screen .record-tray > .studio-stepper {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: 0;
+}
+.record-screen .record-tray > .record-tray__row {
+  grid-column: 1 / -1;
 }
 .record-tray__row,
 .studio-stepper {
@@ -2084,7 +2092,7 @@ ol.studio-row-list .studio-row__title::before {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-left: auto;
+  margin-left: 8px;
   padding: 0 16px;
   border-radius: 999px;
   color: #f4f1ea;
@@ -2471,35 +2479,6 @@ ol.studio-row-list .studio-row__title::before {
 }
 .studio-aspect-field {
   grid-column: 1 / -1;
-}
-.studio-more {
-  margin-top: 24px;
-}
-.studio-more > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 48px;
-  padding: 0 14px;
-  border-radius: 16px;
-  background: var(--studio-raised);
-  font-weight: 700;
-  list-style: none;
-  cursor: pointer;
-}
-.studio-more > summary::-webkit-details-marker {
-  display: none;
-}
-.studio-more[open] > summary svg {
-  transform: rotate(180deg);
-}
-.studio-more .studio-card {
-  padding: 0;
-  background: transparent;
-}
-.studio-more .studio-card h2 {
-  margin-top: 8px;
-  font-size: 1rem;
 }
 .studio-editor__actions {
   position: sticky;
@@ -2929,22 +2908,14 @@ ol.studio-row-list .studio-row__title::before {
   justify-content: center;
   pointer-events: none;
 }
-.studio-toast.studio-celebration {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+.studio-toast.studio-badge-toast {
   margin: 0;
-  padding: 6px 16px 6px 6px;
+  padding: 12px 18px;
   border-radius: 999px;
   background: var(--studio-raised);
   color: var(--studio-text);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
   font-size: 0.9375rem;
-}
-.studio-toast .studio-celebration__burst {
-  width: 36px;
-  height: 36px;
-  background: var(--studio-card);
 }
 
 /* The recording-feel rating, inline in the take review right after Keep. */
@@ -3089,24 +3060,10 @@ ol.studio-row-list .studio-row__title::before {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* The editor shows a new badge as a small star chip beside "Saved", not a floating toast. */
 .studio-editor__status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
-}
-.studio-badge-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--studio-raised);
-  color: var(--studio-text);
-  font-size: 0.75rem;
-  font-weight: 700;
-  white-space: nowrap;
 }
 .studio-settings-nav + .studio-storage {
   margin-top: 16px;
@@ -3375,4 +3332,98 @@ ol.studio-row-list .studio-row__title::before {
   letter-spacing: 0.02em;
   line-height: 1.2;
   white-space: nowrap;
+}
+/* M12 P8: Home has one red action, the nav's raised button. Today's "Record this" is the
+   neutral selected style, like the pressed "30s" chip. */
+.studio-button--neutral {
+  background: var(--studio-text);
+  color: var(--studio-bg);
+}
+/* Idea and Practice fill the row; "All" is a chevron in the Up next header, not a web link. */
+.studio-home .studio-icon-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.studio-head-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0 0 8px;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+/* The challenge is a row in the streak chip's dropdown. */
+.studio-streak__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: 8px -6px -6px 0;
+  color: var(--studio-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.studio-streak__link svg {
+  flex: none;
+  color: var(--studio-muted);
+}
+/* M12 P8: the editor is a column that fills the screen above the nav. The script field takes
+   the spare height, so the action row sits just above the nav, in thumb reach, with no empty
+   bottom third. With the keyboard up, the column drops to its natural height. */
+.studio-shell.is-editor {
+  padding-bottom: var(--studio-nav);
+}
+.studio-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--studio-nav) - 24px - env(safe-area-inset-top));
+}
+.studio-editor > * {
+  flex: none;
+}
+.studio-editor > .studio-script-field {
+  flex: 1 1 auto;
+  grid-template-rows: 1fr;
+}
+.studio-editor.is-keyboard {
+  min-height: 0;
+}
+.studio-editor > .studio-editor__actions {
+  margin-top: 12px;
+  padding-bottom: 16px;
+}
+@media (min-width: 1024px) {
+  .studio-editor {
+    min-height: calc(100dvh - var(--studio-nav) - 32px);
+  }
+}
+/* Aspect and Status always show, one quiet row under the durations. */
+.studio-editor > .studio-more__fields {
+  margin-top: 12px;
+}
+/* "..." now carries a "More" word, so its menu opens above the word, like Format's. */
+.studio-editor__actions .studio-overflow--up .studio-overflow__menu {
+  bottom: 64px;
+}
+/* M12 P8: Practice's fifth slot is a speed pill that opens the stepper above the bar; Done
+   takes the slot once a run has started. Close carries its word like its neighbours. */
+.studio-practice-row .studio-practice-speed__pill {
+  width: auto;
+  min-width: 56px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.studio-practice-speed {
+  display: flex;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 22px;
+  background: rgba(10, 10, 11, 0.7);
 }

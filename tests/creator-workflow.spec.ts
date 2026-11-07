@@ -150,7 +150,6 @@ test('one status list, Draft, Recorded and Posted, across editor, rows and filte
 }) => {
   await page.goto('/studio#/scripts/new');
   await page.getByLabel('Title', { exact: true }).fill('Posted reel');
-  await page.getByText('More', { exact: true }).click();
   // Status is three labelled glyph segments with radio semantics; arrows move the choice.
   const statusGroup = page.getByRole('radiogroup', { name: 'Status' });
   await expect(statusGroup.getByRole('radio')).toHaveText(['Draft', 'Recorded', 'Posted']);
@@ -242,7 +241,6 @@ test('legacy idea and ready scripts read as Draft or Recorded without rewriting 
   await expect(filters.getByRole('button', { name: /^Ready/ })).toHaveCount(0);
   await expect(filters.getByRole('button', { name: /^Recorded/ })).toHaveText('Recorded 1');
   await page.goto('/studio#/scripts/legacy-ready');
-  await page.getByText('More', { exact: true }).click();
   await expect(
     page.getByRole('radiogroup', { name: 'Status' }).getByRole('radio', { name: 'Recorded' }),
   ).toHaveAttribute('aria-checked', 'true');
@@ -265,8 +263,7 @@ test('legacy idea and ready scripts read as Draft or Recorded without rewriting 
 
 test('caption counters track limits from platform facts', async ({ page }) => {
   await page.goto('/studio#/scripts/new');
-  // Captions live in a sheet from the ... menu, not in the More section.
-  await page.getByText('More', { exact: true }).click();
+  // Captions live in a sheet from the ... menu, not on the editor page.
   await expect(page.getByLabel('Hashtags')).toHaveCount(0);
   await expect(page.getByText(/Platform facts checked/)).toHaveCount(0);
   await page.getByLabel('More script actions').click();
@@ -314,8 +311,9 @@ test('caption counters track limits from platform facts', async ({ page }) => {
 test('practice ends with a summary of pace, pauses and fit', async ({ page }) => {
   await page.clock.install();
   await page.goto('/studio#/practice/quick');
+  await page.getByRole('button', { name: /^Speed \d+ WPM$/ }).click();
   await page.getByRole('button', { name: 'Faster' }).click();
-  await expect(page.getByText('145 WPM')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Speed' }).getByText('145 WPM')).toBeVisible();
   await page.getByRole('button', { name: 'Start practice' }).click();
   await page.clock.runFor(4000);
   await page.getByRole('button', { name: 'Pause' }).click();

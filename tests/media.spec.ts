@@ -1067,29 +1067,22 @@ for (const width of [360, 390]) {
     await expect(tray.getByRole('group', { name: 'Speed' }).locator('svg')).not.toHaveCount(0);
     await expect(tray.getByRole('group', { name: 'Text size' }).locator('svg')).not.toHaveCount(0);
     await expect(tray.locator('.studio-stepper__value').first()).toHaveText(/^\d+ WPM$/);
-    // Fit is a pill that names its target and fills the speed row's right side.
-    const fit = tray.getByRole('button', { name: /^Fit speed to \d+:\d\d$/ });
-    await expect(fit).toBeEnabled();
-    expect(await visibleText(fit)).toMatch(/^Fit \d+:\d\d$/);
-    const faster = (await tray.getByRole('button', { name: 'Faster' }).boundingBox())!;
-    const fitBox = (await fit.boundingBox())!;
+    // The starter cannot fit its 0:30 between 80 and 240 WPM, so there is no Fit pill, and
+    // both steppers spread across the tray with their buttons in line: no empty half.
+    await expect(tray.getByRole('button', { name: /^Fit speed to/ })).toHaveCount(0);
     const trayBox = (await tray.boundingBox())!;
-    expect(fitBox.x).toBeGreaterThan(faster.x + faster.width);
-    expect(trayBox.x + trayBox.width - (fitBox.x + fitBox.width)).toBeLessThanOrEqual(16);
-    expect(Math.abs(fitBox.y - faster.y)).toBeLessThanOrEqual(2);
-    expect(fitBox.height).toBeGreaterThanOrEqual(44);
-    // Off, Fit is a ghost like its neighbours, never darker like a disabled button; on, it takes
-    // the shared selected style, a light fill with dark text.
-    const ghost = await tray
-      .getByRole('button', { name: 'Larger text' })
-      .evaluate((el) => getComputedStyle(el).backgroundColor);
-    const look = () =>
-      fit.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
-    expect(await look()).toEqual(
-      (await fit.getAttribute('aria-pressed')) === 'true'
-        ? ['rgb(244, 241, 234)', 'rgb(10, 10, 11)']
-        : [ghost, 'rgb(244, 241, 234)'],
-    );
+    const edge = async (name: string) =>
+      (await tray.getByRole('button', { name, exact: true }).boundingBox())!;
+    const [slower, faster, smaller, larger] = [
+      await edge('Slower'),
+      await edge('Faster'),
+      await edge('Smaller text'),
+      await edge('Larger text'),
+    ];
+    for (const left of [slower, smaller]) expect(left.x - trayBox.x).toBeLessThanOrEqual(16);
+    for (const right of [faster, larger])
+      expect(trayBox.x + trayBox.width - (right.x + right.width)).toBeLessThanOrEqual(16);
+    expect(Math.abs(faster.x - larger.x)).toBeLessThanOrEqual(1);
     // The open Aa is a raised surface with a neutral ring, never a solid white disk.
     const aa = page.getByRole('button', { name: 'Prompter controls' });
     expect(await aa.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(32, 32, 36)');
@@ -1128,6 +1121,11 @@ for (const width of [360, 390]) {
     expect(zone.y).toBeGreaterThanOrEqual(panel.y + panel.height + 8 - 1);
     const row = (await page.locator('.record-main-controls').boundingBox())!;
     expect(zone.y + zone.height).toBeLessThanOrEqual(row.y);
+    // Under object-fit: cover the zone applies to the frame that shows, so both sides sit in by
+    // Instagram's share of the screen width: 4% on the left, 12% on the right.
+    expect(zone.x).toBeGreaterThan(0);
+    expect(Math.abs(zone.x - width * 0.04)).toBeLessThanOrEqual(2);
+    expect(Math.abs(width - (zone.x + zone.width) - width * 0.12)).toBeLessThanOrEqual(2);
     // An 11px caption at the guide's bottom names the zone while it peeks.
     const caption = guide.locator('.record-safe-zone__caption');
     await expect(caption).toHaveText('Instagram safe area');
@@ -1155,6 +1153,9 @@ test('the camera, Practice, editor and library agree on a script speed and time'
       if (await allow.isVisible()) await allow.click();
       await controls.click();
     }
+    // Practice's speed is a pill in the bar that opens the same stepper.
+    if (hash.startsWith('#/practice'))
+      await page.getByRole('button', { name: /^Speed \d+ WPM$/ }).click();
     return page
       .getByRole('group', { name: 'Speed' })
       .locator('.studio-stepper__value')
@@ -1171,13 +1172,8 @@ test('the camera, Practice, editor and library agree on a script speed and time'
   expect(await speedIn('#/record/quick')).toBe('140 WPM');
   await expect(page.locator('.record-timer .is-fit')).toHaveCount(0);
   await expect(page.getByText(/^Speed fits/)).toHaveCount(0);
-  // Fit stays off and, tapped, says why instead of pinning the speed at 80.
-  const fit = page.getByRole('button', { name: 'Fit speed to 0:30' });
-  await expect(fit).toHaveAttribute('aria-pressed', 'false');
-  await fit.click();
-  await expect(page.locator('.record-notice')).toHaveText(
-    'This script cannot fit 0:30 between 80 and 240 WPM.',
-  );
+  // No Fit pill offers a speed it cannot set, so nothing can pin the speed at 80.
+  await expect(page.getByRole('button', { name: /^Fit speed to/ })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Speed' })).toContainText('140');
   // 150 words over 60 seconds fit at 150 WPM, on every screen.
   const body = Array.from({ length: 150 }, (_, i) => `word${i + 1}`).join(' ');
@@ -1199,4 +1195,26 @@ test('the camera, Practice, editor and library agree on a script speed and time'
       getComputedStyle(el).color,
     ]),
   ).toEqual(['rgb(244, 241, 234)', 'rgb(10, 10, 11)']);
+  // Fit is a pill that names its target and fills the speed row's right side.
+  const tray = page.getByRole('group', { name: 'Prompter controls' });
+  expect(await visibleText(fitOn)).toBe('Fit 1:00');
+  const faster = (await tray.getByRole('button', { name: 'Faster' }).boundingBox())!;
+  const fitBox = (await fitOn.boundingBox())!;
+  const trayBox = (await tray.boundingBox())!;
+  expect(fitBox.x).toBeGreaterThan(faster.x + faster.width);
+  expect(trayBox.x + trayBox.width - (fitBox.x + fitBox.width)).toBeLessThanOrEqual(16);
+  expect(Math.abs(fitBox.y - faster.y)).toBeLessThanOrEqual(2);
+  expect(fitBox.height).toBeGreaterThanOrEqual(44);
+  // Off, Fit is a ghost like its neighbours, never darker like a disabled button.
+  await tray.getByRole('button', { name: 'Faster' }).click();
+  await expect(fitOn).toHaveAttribute('aria-pressed', 'false');
+  const ghost = await tray
+    .getByRole('button', { name: 'Larger text' })
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(
+    await fitOn.evaluate((el) => [
+      getComputedStyle(el).backgroundColor,
+      getComputedStyle(el).color,
+    ]),
+  ).toEqual([ghost, 'rgb(244, 241, 234)']);
 });

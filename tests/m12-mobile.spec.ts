@@ -63,16 +63,19 @@ test('every route marks exactly one tab and shows at most one accent action', as
   // Practice speaks the camera's language: play is the one accent, every control is an icon,
   // and the camera preview is an icon switch, not a native checkbox.
   expect(await accentActions(page)).toEqual(['Start practice']);
-  // Play is a bare glyph; Camera and Restart carry an 11px word; Done waits for a run.
+  // Play is a bare glyph; every other slot carries an 11px word; Done waits for a run. The
+  // speed pill shows its number where the others show a glyph.
   const play = page.getByRole('button', { name: 'Start practice' });
   await expect(play.locator('svg')).toHaveCount(1);
   expect(((await play.textContent()) ?? '').trim()).toBe('');
   for (const [name, word] of [
+    ['Close practice', 'Close'],
     ['Camera preview', 'Camera'],
     ['Restart', 'Restart'],
+    ['Speed 140 WPM', 'Speed'],
   ] as const) {
     const button = page.locator('.studio-practice-row').getByLabel(name, { exact: true });
-    await expect(button.locator('svg')).toHaveCount(1);
+    await expect(button.locator('svg')).toHaveCount(word === 'Speed' ? 0 : 1);
     const label = button.locator('.studio-captioned__label');
     await expect(label).toHaveText(word);
     expect(await label.evaluate((el) => getComputedStyle(el).fontSize)).toBe('11px');
@@ -80,9 +83,29 @@ test('every route marks exactly one tab and shows at most one accent action', as
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
   await expect(page.getByRole('button', { name: 'Finish practice' })).toHaveCount(0);
+  // The camera's five slots, filled: Close, Camera, play, Restart, then the speed pill.
+  const row = (await page.locator('.studio-practice-row').boundingBox())!;
+  const slots = await page
+    .locator('.studio-practice-row > *')
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().x));
+  expect(slots).toHaveLength(5);
+  expect([...slots].sort((a, b) => a - b)).toEqual(slots);
+  const pill = page.getByRole('button', { name: 'Speed 140 WPM' });
+  const pillBox = (await pill.boundingBox())!;
+  expect(pillBox.x + pillBox.width).toBeGreaterThan(row.x + row.width * 0.8);
+  await expect(pill.locator('.studio-practice-speed__pill')).toHaveText('140 WPM');
+  // No floating stepper row: the pill opens it.
+  await expect(page.getByRole('group', { name: 'Speed' })).toHaveCount(0);
+  await pill.click();
+  await expect(pill).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('group', { name: 'Speed' })).toBeVisible();
   await play.click();
+  await expect(page.getByRole('group', { name: 'Speed' })).toHaveCount(0);
   const done = page.getByRole('button', { name: 'Finish practice' });
   await expect(done).toBeVisible();
+  // Done takes the speed pill's slot once a run has started.
+  await expect(pill).toHaveCount(0);
+  expect(Math.abs((await done.boundingBox())!.x - pillBox.x)).toBeLessThan(16);
   await expect(done.locator('.studio-captioned__label')).toHaveText('Done');
   await done.click();
   await expect(done).toHaveCount(0);
@@ -100,6 +123,7 @@ test('every route marks exactly one tab and shows at most one accent action', as
   const prompter = (await page.getByTestId('practice-prompter').boundingBox())!;
   expect(title.y + title.height).toBeLessThanOrEqual(prompter.y);
   // Speed is the camera tray's control: a gauge glyph and a number, WPM for screen readers.
+  await page.getByRole('button', { name: /^Speed \d+ WPM$/ }).click();
   const speed = page.getByRole('group', { name: 'Speed' });
   await expect(speed.locator('.studio-stepper__value svg')).toHaveCount(1);
   await expect(speed.locator('.studio-stepper__value')).toHaveText(/^\d+ WPM$/);
@@ -171,7 +195,12 @@ test('a returning Home is streak, Today and Up next: no badge card, no survey, o
   // The badge is a toast after Keep, and the survey follows a kept take: neither lives on Home.
   await expect(page.getByRole('status', { name: 'Badge unlocked' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Rate recording' })).toHaveCount(0);
-  expect(await accentActions(page)).toEqual(['Record this']);
+  // Home's one accent is the nav's raised button; Today's "Record this" is neutral.
+  expect(await accentActions(page)).toEqual([]);
+  await expect(today.getByRole('button', { name: 'Record this' })).toHaveCSS(
+    'background-color',
+    'rgb(244, 241, 234)',
+  );
   // Above the fold, in order: streak chip, Today's prompt, Up next.
   const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
   const streak = await top('.studio-streak');
@@ -195,6 +224,76 @@ test('a returning Home is streak, Today and Up next: no badge card, no survey, o
   await expect(progress.getByRole('button', { name: /Share/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /Share/ })).toHaveCount(1);
 });
+
+for (const width of [360, 390]) {
+  test(`Home has exactly one accent action, the nav Record, which records today's prompt at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 360 ? 740 : 844 });
+    await page.goto('/studio#/scripts/quick');
+    await page.getByLabel('Title', { exact: true }).fill('Back again');
+    await expect(page.getByText('Saved')).toBeVisible();
+    await page.goto('/studio#/');
+    const today = page.getByRole('region', { name: "Today's prompt" });
+    await expect(today).toBeVisible();
+    await page.waitForTimeout(300);
+    const everyAccent = await page.evaluate(() =>
+      [...document.querySelectorAll('a, button, summary, [role="button"]')]
+        .filter((el) => el.checkVisibility({ visibilityProperty: true }))
+        .filter((el) => getComputedStyle(el).backgroundColor === 'rgb(240, 71, 42)')
+        .map((el) => (el.getAttribute('aria-label') || el.textContent || '').trim()),
+    );
+    expect(everyAccent).toEqual(["Record today's prompt"]);
+    const record = page
+      .getByRole('navigation', { name: 'Studio navigation' })
+      .getByRole('link', { name: "Record today's prompt" });
+    const tag = record.locator('.studio-record-link__tag');
+    await expect(tag).toHaveText('Record');
+    await expect(tag).toBeVisible();
+    expect(await tag.evaluate((el) => getComputedStyle(el).fontSize)).toBe('11px');
+    // No underlined web links on Home: All scripts is a chevron in the Up next header.
+    const links = await page.evaluate(() =>
+      [...document.querySelectorAll('.studio-home a')]
+        .filter((el) => el.checkVisibility())
+        .filter((el) => getComputedStyle(el).textDecorationLine.includes('underline'))
+        .map((el) => el.textContent?.trim()),
+    );
+    expect(links).toEqual([]);
+    const all = page.getByRole('link', { name: 'All scripts' });
+    await expect(all).toHaveAttribute('href', '#/scripts');
+    const head = (await page.locator('.studio-up-next .studio-section-head').boundingBox())!;
+    const allBox = (await all.boundingBox())!;
+    expect(allBox.y).toBeGreaterThanOrEqual(head.y - 1);
+    expect(allBox.y + allBox.height).toBeLessThanOrEqual(head.y + head.height + 1);
+    expect(allBox.height).toBeGreaterThanOrEqual(44);
+    // Idea and Practice split the row.
+    const tiles = page.getByRole('navigation', { name: 'Create tools' }).getByRole('link');
+    await expect(tiles).toHaveCount(2);
+    const [idea, practice] = [
+      (await tiles.nth(0).boundingBox())!,
+      (await tiles.nth(1).boundingBox())!,
+    ];
+    expect(idea.width).toBeGreaterThan(width / 2 - 32);
+    expect(practice.x + practice.width).toBeGreaterThan(width - 24);
+    // The challenge is a row in the streak chip's dropdown.
+    await expect(page.getByRole('link', { name: 'See the challenge' })).toBeHidden();
+    await page.locator('.studio-streak summary').click();
+    await expect(
+      page.getByRole('group', { name: 'Recording streak' }).getByRole('link', {
+        name: 'See the challenge',
+      }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    const title = (await today.locator('.studio-today__title').textContent())!.trim();
+    await record.click();
+    await expect(page).toHaveURL(/#\/record\/(?!quick)[^/]+$/);
+    const id = page.url().split('#/record/')[1];
+    await page.goto(`/studio#/scripts/${id}`);
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title);
+  });
+}
 
 test("Today's prompt reads naturally, never a fill-in token", async ({ page }) => {
   for (const day of [1, 2, 3, 4, 5, 6, 7]) {
@@ -272,7 +371,6 @@ for (const viewport of [
     }
     await markup.getByRole('button', { name: 'Pause' }).click();
     await expect(page.getByLabel('Script', { exact: true })).toHaveValue(/\[pause\]/);
-    await page.getByText('More', { exact: true }).click();
     await expect(page.getByLabel('Target seconds')).toHaveCount(0);
     const practiceLink = actions.getByRole('link', { name: 'Practice' });
     // Practice is a round ghost play glyph with an 11px word, not a wide button.
@@ -282,6 +380,7 @@ for (const viewport of [
       [practiceLink, 'Practice'],
       [markup.getByLabel('Format'), 'Format'],
       [actions.getByRole('button', { name: 'Choose a hook' }), 'Hook'],
+      [actions.getByLabel('More script actions'), 'More'],
     ] as const;
     for (const [control, word] of captioned) {
       const label = control.locator('.studio-captioned__label');
@@ -368,7 +467,7 @@ test('Takes leads with a one-line Save to Photos tip; the storage chip lives in 
 });
 
 for (const width of [360, 390]) {
-  test(`the editor's durations are one row, its facts one quiet line, its badge a chip at ${width}px`, async ({
+  test(`the editor's durations are one row, its facts one quiet line, its badge a low toast at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -400,17 +499,19 @@ for (const width of [360, 390]) {
       .getByRole('link', { name: 'Record this script' });
     await expect(record.locator('.studio-record-link__tag')).toHaveText('Record');
     await expect(record.locator('.studio-record-link__tag')).toBeVisible();
-    // A badge earned here is a star chip by "Saved", never a toast over the form.
+    // A badge earned here is the plain low toast, where Undo shows: never in the header, and
+    // no star disc that reads like a tappable favourite.
     await page.evaluate(() =>
       dispatchEvent(new CustomEvent('studio-badge-unlocked', { detail: 'first_take' })),
     );
-    const chip = page.locator('.studio-screen-heading .studio-badge-chip');
-    await expect(chip).toContainText('First take');
-    await expect(chip.locator('svg')).toHaveCount(1);
-    await expect(page.locator('.studio-toast')).toHaveCount(0);
-    // Leaving the editor while it shows hands it back to the low toast.
-    await page.goto('/studio#/takes');
-    await expect(page.locator('.studio-toast')).toContainText('First take badge unlocked');
+    const toast = page.locator('.studio-toast-region .studio-toast');
+    await expect(toast).toHaveText('First take badge unlocked');
+    await expect(toast.locator('svg')).toHaveCount(0);
+    await expect(page.locator('.studio-screen-heading')).not.toContainText('First take');
+    const toastBox = (await toast.boundingBox())!;
+    const actions = (await page.locator('.studio-editor__actions').boundingBox())!;
+    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(actions.y);
+    expect(toastBox.y).toBeGreaterThan(page.viewportSize()!.height / 2);
   });
 }
 
@@ -532,7 +633,7 @@ for (const viewport of [
   { width: 360, height: 780 },
   { width: 390, height: 844 },
 ]) {
-  test(`opening More shows Aspect and Status on one row above the action row at ${viewport.width}px`, async ({
+  test(`Aspect and Status always show on one row above the action row at ${viewport.width}px`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -541,7 +642,8 @@ for (const viewport of [
       .getByLabel('Script', { exact: true })
       .fill('# Hook\nI film seven videos in two hours.\n# Body\nHere is the system.');
     await expect(page.getByText('Saved')).toBeVisible();
-    await page.getByText('More', { exact: true }).click();
+    // No More bar: the two glyph groups are on the page from the start.
+    await expect(page.locator('details.studio-more')).toHaveCount(0);
     const aspect = page.getByRole('radiogroup', { name: 'Aspect' });
     const status = page.getByRole('radiogroup', { name: 'Status' });
     await expect(aspect.getByRole('radio')).toHaveText(['9:16', '16:9']);
@@ -550,8 +652,6 @@ for (const viewport of [
       'true',
     );
     await expect(status).toBeVisible();
-    // Opening More scrolls, so the two groups clear the sticky action row without a swipe.
-    await page.waitForTimeout(150);
     const a = (await aspect.boundingBox())!;
     const b = (await status.boundingBox())!;
     const actions = (await page.locator('.studio-editor__actions').boundingBox())!;
@@ -572,5 +672,55 @@ for (const viewport of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       viewport.width,
     );
+  });
+}
+
+for (const viewport of [
+  { width: 360, height: 740 },
+  { width: 390, height: 844 },
+]) {
+  test(`the editor fills the screen: the script grows and the action row sits on the nav at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/studio#/scripts/new');
+    await page.getByLabel('Title', { exact: true }).fill('Fill the screen');
+    await page
+      .getByLabel('Script', { exact: true })
+      .fill('# Hook\nI film seven videos in two hours.\n# Body\nHere is the system.');
+    await expect(page.getByText('Saved')).toBeVisible();
+    const nav = (await page.getByRole('navigation', { name: 'Studio navigation' }).boundingBox())!;
+    const actions = (await page.locator('.studio-editor__actions').boundingBox())!;
+    const field = (await page.locator('.studio-script-field').boundingBox())!;
+    // The action row ends where the nav starts: no empty band between them.
+    expect(Math.abs(actions.y + actions.height - nav.y)).toBeLessThanOrEqual(2);
+    // The script took the spare height, more than the old fixed 200px box.
+    expect(field.height).toBeGreaterThan(220);
+    // One screen, no scroll, no overflow.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1),
+    ).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      viewport.width,
+    );
+    // The raised record button never lands on an action.
+    const fab = (await page
+      .getByRole('navigation', { name: 'Studio navigation' })
+      .getByRole('link', { name: 'Record this script' })
+      .boundingBox())!;
+    for (const control of await page
+      .locator('.studio-editor__actions > :is(a, button), .studio-editor__actions summary')
+      .all()) {
+      const box = (await control.boundingBox())!;
+      const apart =
+        box.x + box.width <= fab.x || box.x >= fab.x + fab.width || box.y + box.height <= fab.y;
+      expect(apart).toBe(true);
+    }
+    // With the keyboard up (a shorter visual viewport), the column drops to its natural height.
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { value: innerHeight - 300 });
+      visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expect(page.locator('.studio-editor')).toHaveClass(/is-keyboard/);
   });
 }

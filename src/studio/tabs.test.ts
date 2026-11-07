@@ -51,6 +51,15 @@ it('records the edited script from the editor, and only there says so', () => {
     expect(record(hash)?.label, hash).toBe('Record');
 });
 
+it("records today's prompt from Home while it shows, and only on Home", () => {
+  const record = (hash: string) =>
+    tabItems(routeFromHash(hash), [], { today: true }).find((tab) => tab.id === 'record');
+  expect(record('#/')).toMatchObject({ label: "Record today's prompt", tagged: true });
+  expect(record('#/scripts/abc')).toMatchObject({ label: 'Record this script', tagged: true });
+  for (const hash of ['#/scripts', '#/takes', '#/settings'])
+    expect(record(hash), hash).toMatchObject({ label: 'Record', tagged: false });
+});
+
 const script = (id: string, fields: Partial<StudioScript> = {}): StudioScript => ({
   id,
   title: id,
